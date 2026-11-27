@@ -1,5 +1,13 @@
 import { useState } from "react";
 
+// The backend URL comes from VITE_API_URL (see frontend/.env.example) so a
+// deployed frontend can reach a deployed backend. The local Flask address is
+// only a fallback for development. A trailing slash is removed so the path
+// below never ends up with "//".
+const API_URL = (
+  import.meta.env.VITE_API_URL || "http://127.0.0.1:5000"
+).replace(/\/+$/, "");
+
 function App() {
   const [profile, setProfile] = useState("");
   const [jobDescription, setJobDescription] = useState("");
@@ -49,7 +57,7 @@ function App() {
     setAnalysis(null);
 
     try {
-      const response = await fetch("http://127.0.0.1:5000/api/analyze", {
+      const response = await fetch(`${API_URL}/api/analyze`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

@@ -20,6 +20,14 @@ skills with a job description and providing practical feedback.
 - Interview preparation
 - AI-powered career suggestions
 
+## Configuration
+
+The frontend reads the backend address from `VITE_API_URL`. Copy
+`frontend/.env.example` to `frontend/.env` and set it to your backend's URL
+(for example your deployed Flask API). When it is not set, the frontend uses
+`http://127.0.0.1:5000`, the local Flask development server. Vite reads this
+value at build time, so rebuild the frontend after changing it.
+
 ## Project status
 
 🚧 Currently in development.
