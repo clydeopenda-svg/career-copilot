@@ -103,3 +103,46 @@ def test_analyze_does_not_read_nosql_as_sql():
     data = analyze("NoSQL databases", "Strong SQL skills.")
 
     assert data["missingSkills"] == ["sql"]
+
+
+def test_analyze_recognises_tools_beyond_the_basics():
+    data = analyze("I use Docker.", "Docker, AWS and CI/CD on Linux.")
+
+    assert data["matchingSkills"] == ["docker"]
+    assert set(data["missingSkills"]) == {"aws", "cicd", "linux"}
+
+
+def test_analyze_points_at_each_skill_in_the_advert():
+    advert = "Strong PostgreSQL and Next.js experience."
+    data = analyze("SQL", advert)
+
+    found = {m["skill"]: advert[m["start"]:m["end"]] for m in data["mentions"]}
+    assert found == {"sql": "PostgreSQL", "nextjs": "Next.js"}
+
+
+def test_analyze_explains_when_no_skills_are_found():
+    data = analyze("React", "Friendly barista wanted for weekends.")
+
+    assert data["matchScore"] == 0
+    assert "couldn't find any skills" in data["summary"]
+
+
+def feedback(question_id, answer):
+    return app.test_client().post(
+        "/api/interview/feedback",
+        json={"questionId": question_id, "answer": answer},
+    )
+
+
+def test_interview_feedback_lists_covered_and_missed_points():
+    data = feedback("sql-0", "An inner join only returns rows that match.").get_json()
+
+    assert data["covered"] == ["INNER keeps only matching rows"]
+    assert len(data["missed"]) == 2
+
+
+def test_interview_feedback_rejects_bad_requests():
+    assert feedback("sql-0", "  ").status_code == 400
+    assert feedback("sql-99", "answer").status_code == 404
+    assert feedback(None, "answer").status_code == 404
+    assert feedback("cobol-0", "answer").status_code == 404

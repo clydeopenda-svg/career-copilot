@@ -1,320 +1,128 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { analyzeMatch } from "./api.js";
+import InterviewChat from "./components/InterviewChat.jsx";
+import Results from "./components/Results.jsx";
+import { useDraft } from "./useDraft.js";
 
-// The backend URL comes from VITE_API_URL (see frontend/.env.example) so a
-// deployed frontend can reach a deployed backend. The local Flask address is
-// only a fallback for development. A trailing slash is removed so the path
-// below never ends up with "//".
-const API_URL = (
-  import.meta.env.VITE_API_URL || "http://127.0.0.1:5000"
-).replace(/\/+$/, "");
+const EXAMPLE = {
+  profile:
+    "I build web apps with React, JavaScript, HTML and CSS on the front end and Python with Flask on the back end. I store data in SQLite, use Git every day, and test my APIs with pytest.",
+  job: "Junior Full-Stack Developer, Nairobi (hybrid)\n\nYou will build features across our React and Node.js apps and design REST APIs backed by PostgreSQL.\n\nWe're looking for:\n- Solid JavaScript, and TypeScript or a willingness to learn it\n- Comfortable with Git and code review\n- Some experience with Docker and CI/CD\n- Happy working in an agile team",
+};
 
-function App() {
-  const [profile, setProfile] = useState("");
-  const [jobDescription, setJobDescription] = useState("");
-  const [saved, setSaved] = useState("");
-  const [analysis, setAnalysis] = useState(null);
+export default function App() {
+  const [profile, setProfile] = useDraft("career-copilot:profile");
+  const [job, setJob] = useDraft("career-copilot:job");
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const verdictRef = useRef(null);
 
-  function handleProfileChange(event) {
-    setProfile(event.target.value);
-    setSaved("");
-    setAnalysis(null);
+  const isEmpty = !profile && !job;
+
+  function edit(setValue) {
+    return (event) => {
+      setValue(event.target.value);
+      setResult(null);
+      setError("");
+    };
   }
 
-  function handleJobDescriptionChange(event) {
-    setJobDescription(event.target.value);
-    setSaved("");
-    setAnalysis(null);
+  function fillExample() {
+    setProfile(EXAMPLE.profile);
+    setJob(EXAMPLE.job);
+    setResult(null);
+    setError("");
   }
 
-  function handleProfileSave() {
-    if (!profile.trim()) {
-      setSaved("Please enter your profile first.");
-      return;
-    }
-
-    setSaved("Profile saved.");
+  function clearAll() {
+    setProfile("");
+    setJob("");
+    setResult(null);
+    setError("");
   }
 
-  function handleJobSave() {
-    if (!jobDescription.trim()) {
-      setSaved("Please enter a job description first.");
-      return;
-    }
-
-    setSaved("Job description saved.");
-  }
-
-  async function analyzeJob() {
-    if (!profile.trim() || !jobDescription.trim()) {
-      setAnalysis({
-        error: "Please enter both your profile and the job description.",
-      });
+  async function analyze(event) {
+    event.preventDefault();
+    const advert = job.trim();
+    if (!profile.trim() || !advert) {
+      setError("Fill in both boxes first: your skills and the job advert.");
       return;
     }
 
     setLoading(true);
-    setAnalysis(null);
-
+    setError("");
     try {
-      const response = await fetch(`${API_URL}/api/analyze`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          profile,
-          jobDescription,
-        }),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        setAnalysis({
-          error: data.error || "Something went wrong.",
-        });
-        return;
-      }
-
-      setAnalysis(data);
-    } catch (error) {
-      setAnalysis({
-        error: "Could not connect to the Career Copilot server.",
-      });
+      const analysis = await analyzeMatch(profile.trim(), advert);
+      setResult({ analysis, advert, id: Date.now() });
+      requestAnimationFrame(() => verdictRef.current?.focus());
+    } catch (problem) {
+      setResult(null);
+      setError(problem.message);
     } finally {
       setLoading(false);
     }
   }
 
-  function getScoreLabel(score) {
-    if (score >= 80) {
-      return "Strong match";
-    }
-
-    if (score >= 50) {
-      return "Good starting point";
-    }
-
-    return "Needs improvement";
-  }
-
   return (
-    <main className="app">
-      <header className="hero">
-        <p className="eyebrow">CAREER COPILOT</p>
-
-        <h1>
-          Find out how well
-          <span> you fit the job.</span>
-        </h1>
-
-        <p className="intro">
-          Compare your skills with a job description and get practical
-          feedback before you apply.
-        </p>
+    <>
+      <header className="top">
+        <p className="brand">Career Copilot</p>
+        <button type="button" className="plain" onClick={isEmpty ? fillExample : clearAll}>
+          {isEmpty ? "Try an example" : "Clear both boxes"}
+        </button>
       </header>
 
-      <section className="workspace">
-        <div className="card">
-          <h2>Your profile</h2>
-
-          <p>
-            Tell us a little about your skills and experience.
-          </p>
-
-          <textarea
-            value={profile}
-            onChange={handleProfileChange}
-            placeholder="Example: React, Python, Flask, Git, SQL..."
-            rows="7"
-          />
-
-          <button onClick={handleProfileSave}>
-            Save profile
-          </button>
-        </div>
-
-        <div className="card">
-          <h2>Job description</h2>
-
-          <p>
-            Paste the job description you want to analyze.
-          </p>
-
-          <textarea
-            value={jobDescription}
-            onChange={handleJobDescriptionChange}
-            placeholder="Paste the job description here..."
-            rows="7"
-          />
-
-          <button onClick={handleJobSave}>
-            Save job
-          </button>
-        </div>
-      </section>
-
-      <section className="analysis">
-        <button
-          className="analyze-button"
-          onClick={analyzeJob}
-          disabled={loading}
-        >
-          {loading ? "Analyzing..." : "Analyze my match"}
-        </button>
-
-        {analysis && (
-          <div className="results">
-            {analysis.error ? (
-              <p className="error-message">
-                {analysis.error}
-              </p>
-            ) : (
-              <>
-                <div className="results-header">
-                  <div>
-                    <p className="results-label">
-                      YOUR MATCH
-                    </p>
-
-                    <h2>
-                      {getScoreLabel(analysis.matchScore)}
-                    </h2>
-                  </div>
-
-                  <div className="score-badge">
-                    {analysis.matchScore}%
-                  </div>
-                </div>
-
-                <p className="summary">
-                  {analysis.summary}
-                </p>
-
-                <div className="result-grid">
-                  <section className="result-section">
-                    <h3>Your strengths</h3>
-
-                    {analysis.matchingSkills.length > 0 ? (
-                      <div className="skill-list">
-                        {analysis.matchingSkills.map((skill) => (
-                          <span
-                            className="skill-tag matching"
-                            key={skill}
-                          >
-                            {skill}
-                          </span>
-                        ))}
-                      </div>
-                    ) : (
-                      <p>
-                        No matching skills found yet.
-                      </p>
-                    )}
-                  </section>
-
-                  <section className="result-section">
-                    <h3>Skills to work on</h3>
-
-                    {analysis.missingSkills.length > 0 ? (
-                      <div className="skill-list">
-                        {analysis.missingSkills.map((skill) => (
-                          <span
-                            className="skill-tag missing"
-                            key={skill}
-                          >
-                            {skill}
-                          </span>
-                        ))}
-                      </div>
-                    ) : (
-                      <p>
-                        No missing skills found.
-                      </p>
-                    )}
-                  </section>
-                </div>
-
-                {analysis.learningPriority.length > 0 && (
-                  <section className="result-section priority-section">
-                    <h3>Your learning priority</h3>
-
-                    <ol className="priority-list">
-                      {analysis.learningPriority.map(
-                        (skill, index) => (
-                          <li key={skill}>
-                            <span className="priority-number">
-                              {index + 1}
-                            </span>
-
-                            <strong>{skill}</strong>
-                          </li>
-                        )
-                      )}
-                    </ol>
-                  </section>
-                )}
-
-                {analysis.recommendations.length > 0 && (
-                  <section className="result-section">
-                    <h3>Recommended next steps</h3>
-
-                    <div className="recommendations">
-                      {analysis.recommendations.map((item) => (
-                        <div
-                          className="recommendation"
-                          key={item.skill}
-                        >
-                          <strong>{item.skill}</strong>
-
-                          <p>{item.recommendation}</p>
-                        </div>
-                      ))}
-                    </div>
-                  </section>
-                )}
-
-                {analysis.interviewQuestions.length > 0 && (
-                  <section className="result-section">
-                    <h3>Interview preparation</h3>
-
-                    <p className="section-description">
-                      Prepare for questions related to the skills
-                      this employer is looking for.
-                    </p>
-
-                    <div className="interview-questions">
-                      {analysis.interviewQuestions.map(
-                        (item, index) => (
-                          <div
-                            className="interview-question"
-                            key={`${item.skill}-${index}`}
-                          >
-                            <span className="question-skill">
-                              {item.skill}
-                            </span>
-
-                            <p>{item.question}</p>
-                          </div>
-                        )
-                      )}
-                    </div>
-                  </section>
-                )}
-              </>
-            )}
-          </div>
-        )}
-      </section>
-
-      {saved && (
-        <p className="status-message">
-          {saved}
+      <main>
+        <h1>
+          See where you <mark className="has">fit the job</mark> before you apply
+        </h1>
+        <p className="intro">
+          Paste your skills and a tech job advert. See what you already have, what's
+          missing, and practise the questions they're likely to ask.
         </p>
-      )}
-    </main>
+
+        <form className="inputs" onSubmit={analyze}>
+          <div className="field">
+            <label htmlFor="profile">Your skills and experience</label>
+            <textarea
+              id="profile"
+              rows="10"
+              maxLength={20000}
+              value={profile}
+              onChange={edit(setProfile)}
+              placeholder="Paste your CV, or list what you know: React, Python, Git..."
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="job">The job advert</label>
+            <textarea
+              id="job"
+              rows="10"
+              maxLength={20000}
+              value={job}
+              onChange={edit(setJob)}
+              placeholder="Paste the whole advert, requirements included"
+            />
+          </div>
+          <div className="actions">
+            <button type="submit" className="solid" disabled={loading}>
+              {loading ? "Checking..." : "Check my match"}
+            </button>
+            <p className="quiet">Your drafts are saved in this browser. The server doesn't keep them.</p>
+          </div>
+          {error && <p className="error" role="alert">{error}</p>}
+        </form>
+
+        {result && (
+          <>
+            <Results analysis={result.analysis} advert={result.advert} headingRef={verdictRef} />
+            {result.analysis.interviewQuestions.length > 0 && (
+              <InterviewChat key={result.id} questions={result.analysis.interviewQuestions} />
+            )}
+          </>
+        )}
+      </main>
+    </>
   );
 }
-
-export default App;

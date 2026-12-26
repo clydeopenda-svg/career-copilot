@@ -4,168 +4,92 @@ from dotenv import load_dotenv
 import os
 import re
 
+from skills import SKILLS
+
 load_dotenv()
 
 app = Flask(__name__)
 CORS(app)
 
 
-SKILL_RECOMMENDATIONS = {
-    "javascript": "Practice JavaScript fundamentals and build a small project using functions, arrays, objects, and asynchronous code.",
-    "react": "Build a React project using components, state, props, forms, and API requests.",
-    "python": "Strengthen your Python fundamentals by building small programs that work with functions, lists, dictionaries, and files.",
-    "flask": "Build a small Flask API with multiple routes, request validation, and JSON responses.",
-    "sql": "Practice SQL queries involving filtering, joins, grouping, and database relationships.",
-    "git": "Practice Git by creating branches, making meaningful commits, resolving conflicts, and working with pull requests.",
-    "github": "Improve your GitHub workflow by maintaining a clear README, organized repositories, and useful commit history.",
-    "html": "Practice semantic HTML by building accessible forms, navigation, and structured web pages.",
-    "css": "Improve your CSS skills by practicing responsive layouts, Flexbox, Grid, spacing, and component styling.",
-    "node": "Build a small Node.js API and practice working with packages, routes, and asynchronous operations.",
-    "typescript": "Learn TypeScript fundamentals and gradually convert a small JavaScript project to TypeScript.",
-    "api": "Practice working with REST APIs by building endpoints, sending requests, handling JSON, and validating responses.",
-}
+MAX_TEXT_LENGTH = 20_000
 
 
-INTERVIEW_QUESTIONS = {
-    "javascript": [
-        "What is the difference between let, const, and var in JavaScript?",
-        "How does asynchronous code work in JavaScript?",
-    ],
-    "react": [
-        "What are React components and why are they useful?",
-        "What is the difference between props and state in React?",
-    ],
-    "python": [
-        "What are lists and dictionaries in Python?",
-        "How do you handle errors in Python?",
-    ],
-    "flask": [
-        "What is Flask and why would you use it to build an API?",
-        "How would you validate data received by a Flask endpoint?",
-    ],
-    "sql": [
-        "What is the difference between an INNER JOIN and a LEFT JOIN?",
-        "How would you find duplicate records in a SQL table?",
-    ],
-    "git": [
-        "What is the difference between git merge and git rebase?",
-        "How do you resolve a Git merge conflict?",
-    ],
-    "github": [
-        "How would you use a pull request in a team project?",
-        "What makes a good GitHub repository?",
-    ],
-    "html": [
-        "What is semantic HTML?",
-        "Why is accessibility important when building web pages?",
-    ],
-    "css": [
-        "What is the difference between Flexbox and CSS Grid?",
-        "How would you make a website responsive?",
-    ],
-    "node": [
-        "What is Node.js and why is it useful for backend development?",
-        "How does asynchronous programming work in Node.js?",
-    ],
-    "typescript": [
-        "What advantages does TypeScript provide over JavaScript?",
-        "What is the purpose of TypeScript interfaces?",
-    ],
-    "api": [
-        "What is a REST API?",
-        "What is the difference between GET and POST requests?",
-    ],
-}
-
-
-SKILL_PRIORITY = [
-    "html",
-    "css",
-    "javascript",
-    "typescript",
-    "react",
-    "node",
-    "python",
-    "flask",
-    "sql",
-    "api",
-    "git",
-    "github",
-]
-
-
-# Other ways CVs and job adverts write each skill. "Node.js" and "React.js"
-# need no entry because the word boundary already matches them.
-SKILL_ALIASES = {
-    "javascript": ["js", "es6", "ecmascript"],
-    "typescript": ["ts"],
-    "react": ["reactjs"],
-    "node": ["nodejs"],
-    "python": ["python3"],
-    "sql": ["mysql", "postgresql", "postgres", "sqlite"],
-    "api": ["apis"],
-    "html": ["html5"],
-    "css": ["css3"],
-}
-
-
-def contains_skill(text, skill):
-    terms = [skill, *SKILL_ALIASES.get(skill, [])]
+def skill_pattern(skill):
+    # Longest first, so "Node.js" is matched whole rather than as "Node".
+    terms = sorted([skill, *SKILLS[skill]["aliases"]], key=len, reverse=True)
     alternatives = "|".join(re.escape(term) for term in terms)
 
     # Excluding a preceding dot stops the "js" in "Node.js" from counting as
     # JavaScript, which a plain \b would allow.
-    pattern = rf"(?<![\w.])(?:{alternatives})\b"
-    return re.search(pattern, text, re.IGNORECASE) is not None
+    return re.compile(rf"(?<![\w.])(?:{alternatives})\b", re.IGNORECASE)
 
 
-def get_match_summary(match_score):
-    if match_score >= 80:
-        return "Strong match: you have most of the skills mentioned in this job description."
-    elif match_score >= 50:
-        return "Good starting point: you match several requirements, but there are some skills worth improving."
-    else:
-        return "Needs improvement: there are several important skills in the job description that are not in your profile yet."
+SKILL_PATTERNS = {skill: skill_pattern(skill) for skill in SKILLS}
+
+
+def contains_skill(text, skill):
+    return SKILL_PATTERNS[skill].search(text) is not None
+
+
+def find_mentions(text, skills):
+    """Where each skill is written in the text, for highlighting it there."""
+    mentions = []
+    end_of_last = 0
+
+    found = sorted(
+        (match.start(), -match.end(), skill)
+        for skill in skills
+        for match in SKILL_PATTERNS[skill].finditer(text)
+    )
+
+    for start, negative_end, skill in found:
+        if start >= end_of_last:
+            mentions.append({"start": start, "end": -negative_end, "skill": skill})
+            end_of_last = -negative_end
+
+    return mentions
+
+
+def get_match_summary(match_score, matching, missing):
+    if not matching and not missing:
+        return "We couldn't find any skills we recognise in this advert. Paste the requirements section, or check that it's a technical role."
+
+    total = len(matching) + len(missing)
+    counted = f"You show {len(matching)} of the {total} skills this advert mentions."
+
+    if not missing:
+        return f"{counted} Apply, and lead with your strongest project."
+    if match_score >= 50:
+        return f"{counted} Worth applying. Be ready to talk about {SKILLS[missing[0]]['label']}."
+    return f"{counted} Close a gap or two first, or add skills you have but left out."
 
 
 def get_recommendations(missing_skills):
-    recommendations = []
-
-    for skill in missing_skills:
-        recommendation = SKILL_RECOMMENDATIONS.get(skill)
-
-        if recommendation:
-            recommendations.append({
-                "skill": skill,
-                "recommendation": recommendation,
-            })
-
-    return recommendations
-
-
-def get_learning_priority(missing_skills):
-    ordered_skills = [
-        skill
-        for skill in SKILL_PRIORITY
-        if skill in missing_skills
+    return [
+        {"skill": skill, "recommendation": SKILLS[skill]["advice"]}
+        for skill in missing_skills
     ]
-
-    return ordered_skills[:3]
 
 
 def get_interview_questions(required_skills):
-    questions = []
+    questions = [
+        {"id": f"{skill}-{index}", "skill": skill, "question": question}
+        for skill in required_skills
+        for index, (question, _points) in enumerate(SKILLS[skill]["questions"])
+    ]
 
-    for skill in required_skills:
-        skill_questions = INTERVIEW_QUESTIONS.get(skill, [])
+    # Ask one question about each skill before asking a second about any.
+    questions.sort(key=lambda item: item["id"].rsplit("-", 1)[1])
+    return questions[:8]
 
-        for question in skill_questions:
-            questions.append({
-                "skill": skill,
-                "question": question,
-            })
 
-    return questions[:6]
+def find_question(question_id):
+    skill, _, index = str(question_id).rpartition("-")
+    try:
+        return SKILLS[skill]["questions"][int(index)]
+    except (KeyError, IndexError, ValueError):
+        return None
 
 
 def get_ai_config():
@@ -219,9 +143,12 @@ def analyze():
             "error": "Both profile and job description are required."
         }), 400
 
+    if max(len(profile), len(job_description)) > MAX_TEXT_LENGTH:
+        return jsonify({"error": "Please keep each text under 20,000 characters."}), 400
+
     required_skills = [
         skill
-        for skill in SKILL_RECOMMENDATIONS
+        for skill in SKILLS
         if contains_skill(job_description, skill)
     ]
 
@@ -244,9 +171,10 @@ def analyze():
     else:
         match_score = 0
 
-    summary = get_match_summary(match_score)
+    summary = get_match_summary(match_score, matching_skills, missing_skills)
     recommendations = get_recommendations(missing_skills)
-    learning_priority = get_learning_priority(missing_skills)
+    # SKILLS lists fundamentals first, and missing_skills keeps that order.
+    learning_priority = missing_skills[:3]
     interview_questions = get_interview_questions(required_skills)
 
     return jsonify({
@@ -257,8 +185,39 @@ def analyze():
         "recommendations": recommendations,
         "learningPriority": learning_priority,
         "interviewQuestions": interview_questions,
+        "labels": {skill: SKILLS[skill]["label"] for skill in required_skills},
+        "mentions": find_mentions(job_description, required_skills),
     })
 
 
+@app.route("/api/interview/feedback", methods=["POST"])
+def interview_feedback():
+    """Say which points of a good answer were covered.
+
+    This looks for key words, so it can't judge whether an answer is right.
+    """
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Request data is required."}), 400
+
+    question = find_question(data.get("questionId"))
+    answer = data.get("answer")
+
+    if question is None:
+        return jsonify({"error": "Unknown question."}), 404
+    if not isinstance(answer, str) or not answer.strip():
+        return jsonify({"error": "Write an answer first."}), 400
+    if len(answer) > MAX_TEXT_LENGTH:
+        return jsonify({"error": "That answer is too long."}), 400
+
+    text = answer.lower()
+    covered, missed = [], []
+    for point, words in question[1]:
+        said = any(re.search(rf"(?<!\w){re.escape(word)}", text) for word in words)
+        (covered if said else missed).append(point)
+
+    return jsonify({"covered": covered, "missed": missed})
+
+
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(debug=os.getenv("FLASK_DEBUG") == "1")
