@@ -68,6 +68,8 @@ cd backend
 python -m pytest     # with the virtual environment active
 ```
 
+GitHub runs these tests, and checks that the frontend builds, on every push.
+
 ## For developers
 
 - **Add a skill:** add an entry to [`backend/skills.py`](backend/skills.py).
